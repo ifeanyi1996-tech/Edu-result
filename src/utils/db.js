@@ -10,6 +10,7 @@ import { firestore } from "../firebase";
 
 const MASTER_PASS  = "admin123";
 const LS_PREFIX    = "eduResultDB_v3_";
+const PENDING_PREFIX = "eduResultPending_";
 
 function storageKey() {
   return LS_PREFIX + (localStorage.getItem("schoolUid") || "local");
@@ -88,6 +89,9 @@ function normalise(parsed) {
 // ── Sync FROM Firestore (called on login / tab-focus) ────────────────────────
 export async function syncFromFirestore(uid) {
   if (!uid) return null;
+  // Local edits that never reached Firestore must NOT be overwritten by the
+  // older Firestore copy (this caused saved changes to revert on return).
+  if (localStorage.getItem(PENDING_PREFIX + uid) === "1") return null;
   try {
     const snap = await getDoc(doc(firestore, "schoolData", uid));
     if (snap.exists()) {
@@ -103,16 +107,30 @@ export async function syncFromFirestore(uid) {
 }
 
 // ── Save TO both localStorage and Firestore ───────────────────────────────────
-export function saveDB(db) {
-  const key = storageKey();
-  localStorage.setItem(key, JSON.stringify(db));
-  // Fire-and-forget Firestore write (best effort)
+let writeSeq = 0;
+export function hasPendingWrite() {
   const uid = localStorage.getItem("schoolUid");
-  if (uid) {
-    setDoc(doc(firestore, "schoolData", uid), db).catch((e) =>
-      console.warn("Firestore write failed:", e.message)
-    );
-  }
+  return !!uid && localStorage.getItem(PENDING_PREFIX + uid) === "1";
+}
+
+// Returns a Promise<{ ok, message? }> so callers can show a failed sync.
+export function saveDB(db) {
+  localStorage.setItem(storageKey(), JSON.stringify(db));
+  const uid = localStorage.getItem("schoolUid");
+  if (!uid) return Promise.resolve({ ok: true, localOnly: true });
+
+  const mySeq = ++writeSeq;
+  localStorage.setItem(PENDING_PREFIX + uid, "1");
+  return setDoc(doc(firestore, "schoolData", uid), db)
+    .then(() => {
+      // Only the newest write may clear the flag
+      if (mySeq === writeSeq) localStorage.removeItem(PENDING_PREFIX + uid);
+      return { ok: true };
+    })
+    .catch((e) => {
+      console.warn("Firestore write failed:", e.message);
+      return { ok: false, message: e.message };
+    });
 }
 
 // ── Load FROM localStorage (synchronous, used on mount) ──────────────────────
