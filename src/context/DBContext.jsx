@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from "react";
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../firebase";
-import { loadDB, saveDB, syncFromFirestore, defaultDB } from "../utils/db";
+import { loadDB, saveDB, syncFromFirestore, hasPendingWrite } from "../utils/db";
 import { isTeacherEmail } from "../utils/firebaseAuth";
 
 // ─── DB Context ──────────────────────────────────────────────────────────────
@@ -13,6 +13,16 @@ const DBContext = createContext(null);
 export function DBProvider({ children }) {
   const [db,      setDb]      = useState(() => loadDB());
   const [dbReady, setDbReady] = useState(false);
+  // Ref mirrors dbReady so updateDB can read it synchronously inside setDb callback
+  const dbReadyRef = useRef(false);
+  const dbRef      = useRef(db);          // always-current copy for updateDB
+  const [syncError, setSyncError] = useState("");
+
+  function applyFresh(fresh) { dbRef.current = fresh; setDb(fresh); }
+
+  function pushToFirestore(data) {
+    saveDB(data).then((r) => setSyncError(r.ok ? "" : r.message));
+  }
 
   // When Firebase reports a signed-in user, pull fresh data from Firestore
   useEffect(() => {
@@ -26,8 +36,9 @@ export function DBProvider({ children }) {
       if (uid) {
         localStorage.setItem("schoolUid", uid);
         const fresh = await syncFromFirestore(uid);
-        if (fresh) setDb(fresh);
+        if (fresh) applyFresh(fresh);
       }
+      dbReadyRef.current = true;
       setDbReady(true);
     });
     return () => unsub();
@@ -37,11 +48,10 @@ export function DBProvider({ children }) {
   useEffect(() => {
     const handleFocus = () => {
       const uid = localStorage.getItem("schoolUid");
-      if (uid) {
-        syncFromFirestore(uid).then((fresh) => { if (fresh) setDb(fresh); });
-      } else {
-        setDb(loadDB());
-      }
+      if (!uid) { applyFresh(loadDB()); return; }
+      // Unsynced local edits: retry the upload instead of re-downloading
+      if (hasPendingWrite()) { pushToFirestore(loadDB()); return; }
+      syncFromFirestore(uid).then((fresh) => { if (fresh) applyFresh(fresh); });
     };
     window.addEventListener("focus", handleFocus);
     return () => window.removeEventListener("focus", handleFocus);
@@ -51,12 +61,13 @@ export function DBProvider({ children }) {
   useEffect(() => {
     function handleOnline() {
       const uid = localStorage.getItem("schoolUid");
-      if (!uid) return;
-      // Read the latest locally-cached DB and push it up
+      if (!uid || !dbReadyRef.current) return;
+      // Only push to Firestore after initial sync is confirmed complete
+      // to prevent stale localStorage from overwriting good Firestore data
       const local = loadDB();
       if (local) {
-        saveDB(local);  // saveDB writes to both localStorage and Firestore
-        setDb(local);
+        pushToFirestore(local);
+        applyFresh(local);
       }
     }
     window.addEventListener("online", handleOnline);
@@ -74,15 +85,22 @@ export function DBProvider({ children }) {
   }, []);
 
   const updateDB = useCallback((fn) => {
-    setDb((current) => {
-      const next = fn({ ...current });
-      saveDB(next);
-      return next;
-    });
+    // Build the next state outside React's updater so the write happens once
+    const next = fn(JSON.parse(JSON.stringify(dbRef.current)));
+    dbRef.current = next;
+    setDb(next);
+
+    if (!dbReadyRef.current) {
+      // Firestore sync not finished yet: keep locally, do not upload stale data
+      const uid = localStorage.getItem("schoolUid");
+      if (uid) localStorage.setItem("eduResultDB_v3_" + uid, JSON.stringify(next));
+      return;
+    }
+    pushToFirestore(next);
   }, []);
 
   return (
-    <DBContext.Provider value={{ db, setDb, updateDB, dbReady, isOnline }}>
+    <DBContext.Provider value={{ db, setDb, updateDB, dbReady, isOnline, syncError }}>
       {children}
     </DBContext.Provider>
   );
