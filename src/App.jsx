@@ -14,11 +14,13 @@ import { useToast }      from "./utils/useToast";
 import { SUPER_ADMIN_EMAIL } from "./utils/superAdmin";
 import styles            from "./App.module.css";
 
+// ── Public result link detection ─────────────────────────────────────────────
 const params          = new URLSearchParams(window.location.search);
 const resultStudentId = params.get("result");
 const resultSchoolId  = params.get("school");
 const isPublicResult  = !!(resultStudentId && resultSchoolId);
 const isLookup        = !!(resultSchoolId && params.get("lookup") === "1" && !resultStudentId);
+
 
 export default function App() {
   if (isLookup) {
@@ -37,7 +39,7 @@ export default function App() {
 
 function AuthenticatedApp() {
   const { session, authLoading, portal, adminLogin, teacherLogin, logout, switchPortal } = useAuth();
-  const { db }            = useDB();
+  const { db, syncError } = useDB();
   const { profile }       = useSchool();
   const { toasts, toast } = useToast();
 
@@ -62,6 +64,7 @@ function AuthenticatedApp() {
     );
   }
 
+  // ── Not logged in ──────────────────────────────────────────────────────────
   if (!session) {
     return (
       <>
@@ -75,6 +78,7 @@ function AuthenticatedApp() {
     );
   }
 
+  // ── Super admin ────────────────────────────────────────────────────────────
   if (isSuperAdmin) {
     return (
       <>
@@ -85,9 +89,15 @@ function AuthenticatedApp() {
     );
   }
 
+  // ── School admin or teacher ────────────────────────────────────────────────
   return (
     <>
       <Toast toasts={toasts} />
+      {syncError && (
+        <div style={{ background:"#fef2f2", borderBottom:"2px solid #dc2626", color:"#991b1b", padding:"10px 16px", fontSize:13, fontWeight:600 }}>
+          Your last change is saved on this device but did NOT reach the server, so other devices will not see it. Reason: {syncError}
+        </div>
+      )}
       <Topbar
         role={session.role}
         teacherName={session.teacher?.name}
