@@ -5,11 +5,17 @@
 // STORAGE KEY uses the school UID so multiple schools on the same browser
 // don't interfere with each other.
 
-import { doc, getDoc, setDoc, collection, addDoc, getDocs, query, where, orderBy } from "firebase/firestore";
+import {
+  doc, getDoc, setDoc, updateDoc, onSnapshot, FieldPath, deleteField,
+  collection, addDoc, getDocs, query, where, orderBy,
+} from "firebase/firestore";
 import { firestore } from "../firebase";
+import { createOpsQueue } from "./opsQueue";
+import { applyOps } from "./docDiff";
 
 const MASTER_PASS  = "admin123";
 const LS_PREFIX    = "eduResultDB_v3_";
+const OPS_PREFIX   = "eduResultOps_";
 
 function storageKey() {
   return LS_PREFIX + (localStorage.getItem("schoolUid") || "local");
@@ -85,16 +91,58 @@ function normalise(parsed) {
   return parsed;
 }
 
-// ── Sync FROM Firestore (called on login / tab-focus) ────────────────────────
+// ── Outbox: field-level changes waiting to reach Firestore ───────────────────
+// Only what changed is sent (never the whole document), so two devices can
+// edit at the same time without wiping each other's work.
+const queues = {};
+let fullDocProvider = () => null;
+
+// DBContext registers a function that returns the current full local copy
+export function setFullDocProvider(fn) { fullDocProvider = fn; }
+
+export function getOpsQueue(uid) {
+  if (!queues[uid]) {
+    queues[uid] = createOpsQueue({
+      key:     OPS_PREFIX + uid,
+      storage: window.localStorage,
+      send: async (ops) => {
+        const args = [];
+        ops.forEach((op) => {
+          args.push(new FieldPath(...op.path), op.del ? deleteField() : op.value);
+        });
+        await updateDoc(doc(firestore, "schoolData", uid), ...args);
+      },
+      sendFull: (data) => setDoc(doc(firestore, "schoolData", uid), data),
+      getFullDoc: () => fullDocProvider(),
+    });
+  }
+  return queues[uid];
+}
+
+export function hasPendingWrite() {
+  const uid = localStorage.getItem("schoolUid");
+  return !!uid && getOpsQueue(uid).pending().length > 0;
+}
+
+// Server copy + any changes not yet confirmed by the server
+function withUnsent(uid, serverDoc) {
+  return applyOps(serverDoc, getOpsQueue(uid).pending());
+}
+
+// Keep a copy on this device so the app opens instantly / works offline
+export function cacheDB(db) {
+  try { localStorage.setItem(storageKey(), JSON.stringify(db)); } catch (e) { /* storage full */ }
+}
+
+// ── One-time download (login, parent lookup) ──────────────────────────────────
 export async function syncFromFirestore(uid) {
   if (!uid) return null;
   try {
     const snap = await getDoc(doc(firestore, "schoolData", uid));
     if (snap.exists()) {
-      const data = normalise(snap.data());
-      // Cache locally
-      localStorage.setItem(LS_PREFIX + uid, JSON.stringify(data));
-      return data;
+      const view = withUnsent(uid, normalise(snap.data()));
+      localStorage.setItem(LS_PREFIX + uid, JSON.stringify(view));
+      return view;
     }
   } catch (e) {
     console.warn("Firestore sync failed, using local cache:", e.message);
@@ -102,17 +150,14 @@ export async function syncFromFirestore(uid) {
   return null;
 }
 
-// ── Save TO both localStorage and Firestore ───────────────────────────────────
-export function saveDB(db) {
-  const key = storageKey();
-  localStorage.setItem(key, JSON.stringify(db));
-  // Fire-and-forget Firestore write (best effort)
-  const uid = localStorage.getItem("schoolUid");
-  if (uid) {
-    setDoc(doc(firestore, "schoolData", uid), db).catch((e) =>
-      console.warn("Firestore write failed:", e.message)
-    );
-  }
+// ── Live updates: called every time ANYONE changes the school's data ─────────
+// onData(null) means the school record does not exist yet.
+export function subscribeSchoolData(uid, onData, onError) {
+  return onSnapshot(
+    doc(firestore, "schoolData", uid),
+    (snap) => onData(snap.exists() ? withUnsent(uid, normalise(snap.data())) : null),
+    (err) => { if (onError) onError(err); }
+  );
 }
 
 // ── Load FROM localStorage (synchronous, used on mount) ──────────────────────

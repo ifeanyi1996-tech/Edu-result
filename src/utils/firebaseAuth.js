@@ -144,10 +144,7 @@ export async function firebaseTeacherLogin(teacher) {
       return {
         ok: false,
         code: "pin-mismatch",
-        message: "PIN mismatch — the admin recently changed this teacher's PIN. " +
-                 "To fix: go to Firebase Console > Authentication > Users, " +
-                 "find the account beginning with 't.' followed by the teacher ID, " +
-                 "delete it, then ask the teacher to log in again with the new PIN.",
+        message: "Wrong PIN. If the admin recently changed it, ask them to reset your account.",
       };
     }
 

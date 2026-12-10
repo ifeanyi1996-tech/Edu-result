@@ -19,6 +19,7 @@ export default function StudentLookupPage({ schoolId }) {
     setErrMsg("");
 
     try {
+      // Try secondary section first, fall back to primary
       const db = await syncFromFirestore(schoolId);
       if (!db) { setStatus("error"); setErrMsg("School not found. Check the link."); return; }
 
