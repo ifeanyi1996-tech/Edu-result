@@ -12,6 +12,10 @@ import {
 import { firestore } from "../firebase";
 import { createOpsQueue } from "./opsQueue";
 import { applyOps } from "./docDiff";
+import { getNextClass } from "./promotion";
+
+// getNextClass lives in promotion.js; re-exported so existing imports keep working
+export { getNextClass };
 
 const MASTER_PASS  = "admin123";
 const LS_PREFIX    = "eduResultDB_v3_";
@@ -53,6 +57,8 @@ export function defaultDB() {
     schoolDays:  0,   // number of days school was open this term
     attendance:  {},  // attendance[studentId] = number of days present
     nextTermDate: "",  // displayed at bottom of result slips
+    feesOwing:   {},  // feesOwing[studentId] = { amount } while a student owes fees
+    nextTermFees: {}, // nextTermFees[class] = fee a student in that class pays next term
   };
 }
 
@@ -84,6 +90,8 @@ function normalise(parsed) {
   if (parsed.schoolDays === undefined) parsed.schoolDays = 0;
   if (!parsed.attendance)      parsed.attendance      = {};
   if (parsed.nextTermDate === undefined) parsed.nextTermDate = "";
+  if (!parsed.feesOwing)       parsed.feesOwing       = {};
+  if (!parsed.nextTermFees)    parsed.nextTermFees    = {};
   if (!parsed.scores)         parsed.scores         = {};
   if (!parsed.students)       parsed.students       = [];
   if (!parsed.teachers)       parsed.teachers       = [];
@@ -247,23 +255,6 @@ export async function fetchArchivedTerms() {
   }
 }
 
-// ── Get the next class for a promoted student ─────────────────────────────────
-// Handles patterns like "JSS 1", "SSS 2A", "JSS 3B"
-// Returns null for SSS 3 graduates.
-export function getNextClass(cls) {
-  if (!cls) return cls;
-  const m = cls.trim().match(/^(JSS|SSS)\s+(\d+)([A-Za-z]?)$/i);
-  if (!m) return cls; // unrecognised format — leave as-is
-  const section = m[1].toUpperCase();
-  const num     = parseInt(m[2], 10);
-  const suffix  = m[3] || "";
-  if (section === "JSS") {
-    return num < 3 ? `JSS ${num + 1}${suffix}` : `SSS 1${suffix}`;
-  } else {
-    return num < 3 ? `SSS ${num + 1}${suffix}` : null; // null = graduated
-  }
-}
-
 // ── Reset DB for a new term ────────────────────────────────────────────────────
 // Keeps: students, teachers, subjects, studentInfo (admNo, sex, passport)
 // Clears: scores, teacherComments, affective, staffComments, locked
@@ -291,15 +282,14 @@ export function buildResetDB(db) {
 
   // Apply promotions when rolling over from Term 3
   let students = db.students || [];
-  if (isEndOfYear && db.promotion && Object.keys(db.promotion).length > 0) {
+  if (isEndOfYear) {
+    // Everyone moves up unless the admin marked them Repeat (the Promotions
+    // screen shows untouched students as Promoted, so this matches it).
     students = students.map((s) => {
-      const decision = db.promotion[s.id];
-      if (decision === true) {
-        const next = getNextClass(s.class);
-        return next ? { ...s, class: next } : { ...s, class: s.class, graduated: true };
-      }
-      return s; // not promoted — stays in same class
-    }).filter((s) => !s.graduated); // remove graduates
+      if (db.promotion && db.promotion[s.id] === false) return s;   // repeating
+      const next = getNextClass(s.class);
+      return next ? { ...s, class: next } : { ...s, graduated: true };
+    }).filter((s) => !s.graduated); // graduates leave the list
   }
 
   return {

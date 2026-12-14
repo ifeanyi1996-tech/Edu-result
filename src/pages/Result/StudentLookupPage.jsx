@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { syncFromFirestore } from "../../utils/db";
+import { isOwing, feeSummary } from "../../utils/fees";
+import FeesBlocked from "../../components/common/FeesBlocked";
 
 // ─── StudentLookupPage ────────────────────────────────────────────────────────
 // Shown when URL has ?school=UID&lookup=1 but no student ID.
@@ -9,6 +11,7 @@ export default function StudentLookupPage({ schoolId }) {
   const [regNo,    setRegNo]    = useState("");
   const [status,   setStatus]   = useState("idle"); // idle | loading | error
   const [errMsg,   setErrMsg]   = useState("");
+  const [owing,    setOwing]    = useState(null);   // { amount } when fees are outstanding
 
   async function handleLookup(e) {
     e.preventDefault();
@@ -44,6 +47,13 @@ export default function StudentLookupPage({ schoolId }) {
         return;
       }
 
+      // Fees outstanding: do not release the result
+      if (isOwing(db, student.id)) {
+        setOwing(feeSummary(db, student));
+        setStatus("idle");
+        return;
+      }
+
       // Redirect to the direct result URL
       const url = `${window.location.origin}${window.location.pathname}?result=${student.id}&school=${schoolId}`;
       window.location.replace(url);
@@ -74,6 +84,16 @@ export default function StudentLookupPage({ schoolId }) {
             </div>
           </div>
 
+          {owing ? (
+            <>
+              <FeesBlocked summary={owing} />
+              <button
+                onClick={() => { setOwing(null); setRegNo(""); }}
+                style={{ display:"block", margin:"18px auto 0", background:"none", border:"none", color:"#0d9488", fontWeight:700, cursor:"pointer", fontFamily:"inherit", fontSize:14 }}
+              >Back</button>
+            </>
+          ) : (
+          <>
           <div style={{ fontSize:18, fontWeight:800, color:"#0f1f35", marginBottom:4 }}>Check Your Result</div>
           <div style={{ fontSize:13, color:"#64748b", marginBottom:24 }}>Enter your registration number to view your result sheet.</div>
 
@@ -108,6 +128,8 @@ export default function StudentLookupPage({ schoolId }) {
               }
             </button>
           </form>
+          </>
+          )}
 
           <div style={{ textAlign:"center", marginTop:20, fontSize:12, color:"#94a3b8" }}>
             Powered by <strong style={{ color:"#0f1f35" }}>EduResult</strong>
