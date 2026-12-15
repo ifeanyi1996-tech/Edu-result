@@ -49,11 +49,7 @@ export default function StudentLookupPage({ schoolId }) {
 
       // Fees outstanding: do not release the result
       if (isOwing(db, student.id)) {
-<<<<<<< HEAD
-        setOwing({ summary: feeSummary(db, student), phone: db.schoolPhone });
-=======
         setOwing(feeSummary(db, student));
->>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb
         setStatus("idle");
         return;
       }
@@ -90,11 +86,7 @@ export default function StudentLookupPage({ schoolId }) {
 
           {owing ? (
             <>
-<<<<<<< HEAD
-              <FeesBlocked summary={owing.summary} phone={owing.phone} />
-=======
               <FeesBlocked summary={owing} />
->>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb
               <button
                 onClick={() => { setOwing(null); setRegNo(""); }}
                 style={{ display:"block", margin:"18px auto 0", background:"none", border:"none", color:"#0d9488", fontWeight:700, cursor:"pointer", fontFamily:"inherit", fontSize:14 }}
