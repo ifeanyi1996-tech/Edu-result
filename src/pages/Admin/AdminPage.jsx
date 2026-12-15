@@ -4,6 +4,10 @@ import { useSchool } from "../../context/SchoolContext";
 import { compressImage } from "../../utils/imageUtils";
 import { getClasses, rankStudents, getGrade, getSection, getSubjectsForClass, getTeacherSubjectIds } from "../../utils/grades";
 import { usePlan } from "../../utils/usePlan";
+import FeesModal from "../../components/admin/FeesModal";
+import { isOwing, owedAmount, formatNaira, feeSummary, feesPrintHtml } from "../../utils/fees";
+import { promotionLabel } from "../../utils/promotion";
+import TermFeesModal from "../../components/admin/TermFeesModal";
 import PaywallScreen from "../../components/common/PaywallScreen";
 import PlanBanner from "../../components/common/PlanBanner";
 import StatsRow from "../../components/admin/StatsRow";
@@ -48,6 +52,8 @@ export default function AdminPage({ toast, school = {} }) {
   const [editTeacherModal, setEditTeacherModal] = useState(null); // teacher object being edited
   const [editStudentModal, setEditStudentModal] = useState(null); // student object
   const [affectiveModal, setAffectiveModal] = useState(null);     // student object
+  const [feesModal,      setFeesModal]      = useState(null);     // student object
+  const [termFeesModal,  setTermFeesModal]  = useState(false);    // next-term fees by class
   const [rolesModal, setRolesModal] = useState(false);
 
   // End-of-term archive state
@@ -599,7 +605,7 @@ export default function AdminPage({ toast, school = {} }) {
               <div class="sig-row">Signature: <span style="display:inline-block;position:relative;width:110px;border-bottom:1px solid #000;vertical-align:bottom;margin-left:4px">${prinSig ? `<img src="${prinSig}" style="height:22px;max-width:108px;object-fit:contain;position:absolute;bottom:1px;left:0" alt="sig"/>` : ""}</span></div>
             </div>
 
-            <div class="promoted">Promoted/Not Promoted: <strong>${(() => { const p = (pdb.promotion || {})[student.id]; return p === true ? "PROMOTED" : p === false ? "NOT PROMOTED" : "—"; })()}</strong></div>
+            <div class="promoted">Promoted/Not Promoted: <strong>${(() => { return promotionLabel(pdb, student.id) || "—"; })()}</strong></div>
           </div>
 
           <!-- Right: affective -->
@@ -620,6 +626,7 @@ export default function AdminPage({ toast, school = {} }) {
           </div>
         </div>
 
+        ${feesPrintHtml(feeSummary(pdb, student))}
         ${pdb.nextTermDate ? `<div style="text-align:center;font-size:10px;margin:8px 0 4px;"><strong>Next Term Begins: ${pdb.nextTermDate}</strong></div>` : ""}
 
         <!-- ══ PRINCIPAL SIGNATURE ══ -->
@@ -726,6 +733,7 @@ This only updates the term label. Use "End of Term" to archive and reset scores.
           {switching && <span style={{ fontSize:12, color:"rgba(255,255,255,0.5)" }}>Loading…</span>}
 
           <Button variant="outline" onClick={() => { setNextTermDraft(db.nextTermDate||""); setNextTermModal(true); }}>📅 Next Term</Button>
+          <Button variant="outline" onClick={() => setTermFeesModal(true)}>Fee Settings</Button>
           <Button variant="outline" onClick={openRoles}>👥 Assign Roles</Button>
           <Button variant="outline" onClick={() => { setGradeDraft(JSON.parse(JSON.stringify(db.gradeConfig || []))); setGradeModal(true); }}>⚙️ Grade Config</Button>
           {isThirdTerm && (
@@ -815,11 +823,11 @@ This only updates the term label. Use "End of Term" to archive and reset scores.
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead>
-                  <tr><th>#</th><th>Student Name</th><th>Class</th><th>Stream</th><th>Adm No.</th><th>Sex</th><th>Term</th><th>Days Present</th><th>Access Code</th><th>Actions</th></tr>
+                  <tr><th>#</th><th>Student Name</th><th>Class</th><th>Stream</th><th>Adm No.</th><th>Sex</th><th>Term</th><th>Days Present</th><th>Access Code</th><th>Fees</th><th>Actions</th></tr>
                 </thead>
                 <tbody>
                   {!filteredStudents.length ? (
-                    <tr><td colSpan={10} className={styles.emptyCell}>No students yet. Add one above.</td></tr>
+                    <tr><td colSpan={11} className={styles.emptyCell}>No students yet. Add one above.</td></tr>
                   ) : filteredStudents.map((s, i) => {
                     const info = (db.studentInfo || {})[s.id] || {};
                     const schoolUid = localStorage.getItem("schoolUid") || "";
@@ -858,6 +866,16 @@ This only updates the term label. Use "End of Term" to archive and reset scores.
                                   {(db.passCodes||{})[s.id]}
                                 </span>
                               : <em style={{ fontSize:11, color:"#94a3b8" }}>Lock results to generate</em>}
+                        </td>
+                        <td>
+                          {isOwing(db, s.id)
+                            ? <button
+                                title="Click to update or clear"
+                                onClick={() => setFeesModal(s)}
+                                style={{ fontSize:12, fontWeight:700, color:"#991b1b", background:"#fee2e2", border:"1.5px solid #fca5a5", padding:"3px 10px", borderRadius:8, cursor:"pointer", fontFamily:"inherit" }}>
+                                Owing{owedAmount(db, s.id) ? " " + formatNaira(owedAmount(db, s.id)) : ""}
+                              </button>
+                            : <Button size="sm" variant="outline" onClick={() => setFeesModal(s)}>Mark owing</Button>}
                         </td>
                         <td className={styles.actionCell}>
                           <Button size="sm" variant="sky" onClick={() => openEditStudent(s)}>✏️ Edit Info</Button>
@@ -1208,6 +1226,40 @@ This only updates the term label. Use "End of Term" to archive and reset scores.
       </Modal>
 
       {/* Affective ratings */}
+      {termFeesModal && (
+        <TermFeesModal
+          db={db}
+          onClose={() => setTermFeesModal(false)}
+          onSave={({ fees, phone }) => {
+            updateDB((d) => { d.nextTermFees = fees; d.schoolPhone = phone; return d; });
+            toast("Fee settings saved.");
+            setTermFeesModal(false);
+          }}
+        />
+      )}
+
+      {feesModal && (
+        <FeesModal
+          student={feesModal}
+          entry={(db.feesOwing || {})[feesModal.id]}
+          onClose={() => setFeesModal(null)}
+          onSave={(amount) => {
+            updateDB((d) => {
+              if (!d.feesOwing) d.feesOwing = {};
+              d.feesOwing[feesModal.id] = amount ? { amount } : {};
+              return d;
+            });
+            toast(feesModal.name + " marked as owing.");
+            setFeesModal(null);
+          }}
+          onClear={() => {
+            updateDB((d) => { if (d.feesOwing) delete d.feesOwing[feesModal.id]; return d; });
+            toast(feesModal.name + " cleared. The result is now available.");
+            setFeesModal(null);
+          }}
+        />
+      )}
+
       <Modal open={!!affectiveModal} onClose={() => setAffectiveModal(null)} title={`Affective Ratings — ${affectiveModal?.name || ""}`}>
         <div className={styles.affGrid}>
           <div className={styles.affHeader}>
@@ -2132,10 +2184,10 @@ function PromotionModal({ db, updateDB, toast, termLabel, onClose }) {
                           color:      s.stream==="Science"?"#1d4ed8":s.stream==="Arts"?"#065f46":"#92400e" }}>{s.stream}</span>}
                         <button onClick={() => toggle(s.id)} style={{
                           padding:"3px 14px", borderRadius:20, border:"none", cursor:"pointer", fontSize:12, fontWeight:700,
-                          background: isSSS3(cls) ? "#7c3aed" : promoted ? "#059669" : "#dc2626",
+                          background: !promoted ? "#dc2626" : isSSS3(cls) ? "#7c3aed" : "#059669",
                           color:"#fff",
                         }}>
-                          {isSSS3(cls) ? "🎓 Graduating" : promoted ? "✓ Promoted" : "✗ Repeat"}
+                          {!promoted ? "✗ Repeat" : isSSS3(cls) ? "🎓 Graduating" : "✓ Promoted"}
                         </button>
                       </div>
                     );

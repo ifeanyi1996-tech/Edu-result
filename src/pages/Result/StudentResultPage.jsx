@@ -6,6 +6,9 @@ import React, { useEffect, useState } from "react";
 import { doc, getDoc } from "firebase/firestore";
 import { firestore } from "../../firebase";
 import { getGrade, rankStudents, getSubjectsForClass } from "../../utils/grades";
+import { isOwing, feeSummary, formatNaira } from "../../utils/fees";
+import { promotionLabel } from "../../utils/promotion";
+import FeesBlocked from "../../components/common/FeesBlocked";
 
 const BEHAVIOUR_ROWS = [
   "Punctuality","Attendance in Class","Attentiveness in Class",
@@ -89,6 +92,15 @@ export default function StudentResultPage({ schoolId, studentId }) {
     );
   }
 
+  // ── Fees outstanding: the direct link must not release the result either ──
+  if (isOwing(db, studentId)) {
+    return (
+      <div style={styles.center}>
+        <FeesBlocked summary={feeSummary(db, student)} phone={db.schoolPhone} />
+      </div>
+    );
+  }
+
   // ── Ready — render result ────────────────────────────────────────────────
   const cls      = student.class;
   const classmates = (db.students || []).filter((s) => s.class === cls);
@@ -148,8 +160,35 @@ export default function StudentResultPage({ schoolId, studentId }) {
   const hmSig   = hmId   ? (sigs[hmId]   || "") : "";
   const prinSig = prinId ? (sigs[prinId] || "") : "";
 
+  // Save as PDF: the phone's own print screen offers "Save as PDF".
+  // The page title becomes the file name, then is put back afterwards.
+  function savePdf() {
+    const prev = document.title;
+    document.title = ("Result - " + student.name + " - " + termLabel).replace(/[\\/:*?"<>|]+/g, "-");
+    const restore = () => { document.title = prev; window.removeEventListener("afterprint", restore); };
+    window.addEventListener("afterprint", restore);
+    window.print();
+  }
+
   return (
-    <div style={styles.page}>
+    <div className="result-page" style={styles.page}>
+      <style>{`
+        @media print {
+          @page { size: A4 portrait; margin: 10mm; }
+          .no-print { display: none !important; }
+          .result-page { min-height: 0 !important; padding: 0 !important; }
+          .result-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+      `}</style>
+      <div className="no-print" style={{ textAlign: "right", marginBottom: 12 }}>
+        <button
+          onClick={savePdf}
+          style={{ background: "#0d9488", color: "#fff", border: "none", borderRadius: 9, padding: "10px 18px", fontWeight: 700, fontSize: 14, cursor: "pointer", fontFamily: "inherit" }}
+        >Save as PDF</button>
+        <div style={{ fontSize: 11, color: "#64748b", marginTop: 4 }}>
+          Choose Save as PDF on the next screen. If nothing opens, open this page in Chrome or Safari.
+        </div>
+      </div>
       {/* ── Header ── */}
       <div style={styles.header}>
         <div style={styles.headerLogoWrap}>
@@ -190,7 +229,7 @@ export default function StudentResultPage({ schoolId, studentId }) {
             <td style={styles.infoCell}><b>Out of:</b> {total}</td>
             <td style={{ ...styles.infoCell, borderRight: "none" }} colSpan={2}><b>Term:</b> {termLabel}</td>
           </tr>
-          {(() => { const p = (db.promotion || {})[studentId]; if (p === undefined) return null;
+          {(() => { const label = promotionLabel(db, studentId); if (!label) return null; const p = label === "PROMOTED";
             return <tr><td style={styles.infoCell} colSpan={4}><b>Promoted/Not Promoted:</b> <span style={{ fontWeight:800, color: p ? "#059669" : "#dc2626" }}>{p ? "PROMOTED ✓" : "NOT PROMOTED ✗"}</span></td></tr>; })()}
           {hasAttendance && (
           <tr>
@@ -289,8 +328,9 @@ export default function StudentResultPage({ schoolId, studentId }) {
 
           <div style={{ ...styles.promotedRow, marginTop:10 }}>
             {(() => {
-              const p = (db.promotion || {})[studentId];
-              return p === undefined
+              const label = promotionLabel(db, studentId);
+              const p = label === "PROMOTED";
+              return !label
                 ? <><b>Promoted / Not Promoted:</b> ___________________________</>
                 : <><b>Promoted / Not Promoted:</b> <span style={{ fontWeight:800, color: p ? "#059669" : "#dc2626" }}>{p ? "PROMOTED ✓" : "NOT PROMOTED ✗"}</span></>;
             })()}
@@ -338,6 +378,14 @@ export default function StudentResultPage({ schoolId, studentId }) {
 
       {/* ── Footer ── */}
       <div style={styles.footer}>
+        {(() => {
+          const f = feeSummary(db, student);
+          return f.nextFee ? (
+            <div style={{ fontSize:13, fontWeight:700, color:"#0f172a", marginBottom:6 }}>
+              Next Term School Fees: <span style={{ color:"#0d9488" }}>{formatNaira(f.nextFee)}</span>
+            </div>
+          ) : null;
+        })()}
         {db.nextTermDate && (
           <div style={{ fontSize:13, fontWeight:700, color:"#0f172a", marginBottom:6 }}>
             📅 Next Term Begins: <span style={{ color:"#0d9488" }}>{db.nextTermDate}</span>

@@ -5,11 +5,21 @@
 // STORAGE KEY uses the school UID so multiple schools on the same browser
 // don't interfere with each other.
 
-import { doc, getDoc, setDoc, collection, addDoc, getDocs, query, where, orderBy } from "firebase/firestore";
+import {
+  doc, getDoc, setDoc, updateDoc, onSnapshot, FieldPath, deleteField,
+  collection, addDoc, getDocs, query, where, orderBy,
+} from "firebase/firestore";
 import { firestore } from "../firebase";
+import { createOpsQueue } from "./opsQueue";
+import { applyOps } from "./docDiff";
+import { getNextClass } from "./promotion";
+
+// getNextClass lives in promotion.js; re-exported so existing imports keep working
+export { getNextClass };
 
 const MASTER_PASS  = "admin123";
 const LS_PREFIX    = "eduResultDB_v3_";
+const OPS_PREFIX   = "eduResultOps_";
 
 function storageKey() {
   return LS_PREFIX + (localStorage.getItem("schoolUid") || "local");
@@ -47,6 +57,9 @@ export function defaultDB() {
     schoolDays:  0,   // number of days school was open this term
     attendance:  {},  // attendance[studentId] = number of days present
     nextTermDate: "",  // displayed at bottom of result slips
+    feesOwing:   {},  // feesOwing[studentId] = { amount } while a student owes fees
+    nextTermFees: {}, // nextTermFees[class] = fee a student in that class pays next term
+    schoolPhone: "",  // shown to parents as a tap-to-call link when a result is withheld
   };
 }
 
@@ -78,6 +91,9 @@ function normalise(parsed) {
   if (parsed.schoolDays === undefined) parsed.schoolDays = 0;
   if (!parsed.attendance)      parsed.attendance      = {};
   if (parsed.nextTermDate === undefined) parsed.nextTermDate = "";
+  if (!parsed.feesOwing)       parsed.feesOwing       = {};
+  if (!parsed.nextTermFees)    parsed.nextTermFees    = {};
+  if (parsed.schoolPhone === undefined) parsed.schoolPhone = "";
   if (!parsed.scores)         parsed.scores         = {};
   if (!parsed.students)       parsed.students       = [];
   if (!parsed.teachers)       parsed.teachers       = [];
@@ -85,16 +101,58 @@ function normalise(parsed) {
   return parsed;
 }
 
-// ── Sync FROM Firestore (called on login / tab-focus) ────────────────────────
+// ── Outbox: field-level changes waiting to reach Firestore ───────────────────
+// Only what changed is sent (never the whole document), so two devices can
+// edit at the same time without wiping each other's work.
+const queues = {};
+let fullDocProvider = () => null;
+
+// DBContext registers a function that returns the current full local copy
+export function setFullDocProvider(fn) { fullDocProvider = fn; }
+
+export function getOpsQueue(uid) {
+  if (!queues[uid]) {
+    queues[uid] = createOpsQueue({
+      key:     OPS_PREFIX + uid,
+      storage: window.localStorage,
+      send: async (ops) => {
+        const args = [];
+        ops.forEach((op) => {
+          args.push(new FieldPath(...op.path), op.del ? deleteField() : op.value);
+        });
+        await updateDoc(doc(firestore, "schoolData", uid), ...args);
+      },
+      sendFull: (data) => setDoc(doc(firestore, "schoolData", uid), data),
+      getFullDoc: () => fullDocProvider(),
+    });
+  }
+  return queues[uid];
+}
+
+export function hasPendingWrite() {
+  const uid = localStorage.getItem("schoolUid");
+  return !!uid && getOpsQueue(uid).pending().length > 0;
+}
+
+// Server copy + any changes not yet confirmed by the server
+function withUnsent(uid, serverDoc) {
+  return applyOps(serverDoc, getOpsQueue(uid).pending());
+}
+
+// Keep a copy on this device so the app opens instantly / works offline
+export function cacheDB(db) {
+  try { localStorage.setItem(storageKey(), JSON.stringify(db)); } catch (e) { /* storage full */ }
+}
+
+// ── One-time download (login, parent lookup) ──────────────────────────────────
 export async function syncFromFirestore(uid) {
   if (!uid) return null;
   try {
     const snap = await getDoc(doc(firestore, "schoolData", uid));
     if (snap.exists()) {
-      const data = normalise(snap.data());
-      // Cache locally
-      localStorage.setItem(LS_PREFIX + uid, JSON.stringify(data));
-      return data;
+      const view = withUnsent(uid, normalise(snap.data()));
+      localStorage.setItem(LS_PREFIX + uid, JSON.stringify(view));
+      return view;
     }
   } catch (e) {
     console.warn("Firestore sync failed, using local cache:", e.message);
@@ -102,17 +160,14 @@ export async function syncFromFirestore(uid) {
   return null;
 }
 
-// ── Save TO both localStorage and Firestore ───────────────────────────────────
-export function saveDB(db) {
-  const key = storageKey();
-  localStorage.setItem(key, JSON.stringify(db));
-  // Fire-and-forget Firestore write (best effort)
-  const uid = localStorage.getItem("schoolUid");
-  if (uid) {
-    setDoc(doc(firestore, "schoolData", uid), db).catch((e) =>
-      console.warn("Firestore write failed:", e.message)
-    );
-  }
+// ── Live updates: called every time ANYONE changes the school's data ─────────
+// onData(null) means the school record does not exist yet.
+export function subscribeSchoolData(uid, onData, onError) {
+  return onSnapshot(
+    doc(firestore, "schoolData", uid),
+    (snap) => onData(snap.exists() ? withUnsent(uid, normalise(snap.data())) : null),
+    (err) => { if (onError) onError(err); }
+  );
 }
 
 // ── Load FROM localStorage (synchronous, used on mount) ──────────────────────
@@ -202,23 +257,6 @@ export async function fetchArchivedTerms() {
   }
 }
 
-// ── Get the next class for a promoted student ─────────────────────────────────
-// Handles patterns like "JSS 1", "SSS 2A", "JSS 3B"
-// Returns null for SSS 3 graduates.
-export function getNextClass(cls) {
-  if (!cls) return cls;
-  const m = cls.trim().match(/^(JSS|SSS)\s+(\d+)([A-Za-z]?)$/i);
-  if (!m) return cls; // unrecognised format — leave as-is
-  const section = m[1].toUpperCase();
-  const num     = parseInt(m[2], 10);
-  const suffix  = m[3] || "";
-  if (section === "JSS") {
-    return num < 3 ? `JSS ${num + 1}${suffix}` : `SSS 1${suffix}`;
-  } else {
-    return num < 3 ? `SSS ${num + 1}${suffix}` : null; // null = graduated
-  }
-}
-
 // ── Reset DB for a new term ────────────────────────────────────────────────────
 // Keeps: students, teachers, subjects, studentInfo (admNo, sex, passport)
 // Clears: scores, teacherComments, affective, staffComments, locked
@@ -246,15 +284,14 @@ export function buildResetDB(db) {
 
   // Apply promotions when rolling over from Term 3
   let students = db.students || [];
-  if (isEndOfYear && db.promotion && Object.keys(db.promotion).length > 0) {
+  if (isEndOfYear) {
+    // Everyone moves up unless the admin marked them Repeat (the Promotions
+    // screen shows untouched students as Promoted, so this matches it).
     students = students.map((s) => {
-      const decision = db.promotion[s.id];
-      if (decision === true) {
-        const next = getNextClass(s.class);
-        return next ? { ...s, class: next } : { ...s, class: s.class, graduated: true };
-      }
-      return s; // not promoted — stays in same class
-    }).filter((s) => !s.graduated); // remove graduates
+      if (db.promotion && db.promotion[s.id] === false) return s;   // repeating
+      const next = getNextClass(s.class);
+      return next ? { ...s, class: next } : { ...s, graduated: true };
+    }).filter((s) => !s.graduated); // graduates leave the list
   }
 
   return {
