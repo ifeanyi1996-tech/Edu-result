@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 import React, { useState } from "react";
 import { formatNaira, parsePhone } from "../../utils/fees";
 
@@ -12,6 +13,15 @@ export default function FeesBlocked({ summary, phone }) {
   const { owed, nextFee, total } = summary || {};
   const tel = parsePhone(phone);
 
+=======
+import React from "react";
+import { formatNaira } from "../../utils/fees";
+
+// Shown to a parent instead of the result while school fees are outstanding.
+// `summary` comes from feeSummary(): { owed, nextFee, total }.
+export default function FeesBlocked({ summary }) {
+  const { owed, nextFee, total } = summary || {};
+>>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb
   const rows = [];
   if (owed)    rows.push(["Outstanding balance", owed]);
   if (nextFee) rows.push(["Next term school fees", nextFee]);
@@ -20,6 +30,7 @@ export default function FeesBlocked({ summary, phone }) {
 
   return (
     <div style={{ textAlign: "center", maxWidth: 340, margin: "0 auto" }}>
+<<<<<<< HEAD
       <div style={{ fontSize: 48 }}>{"\uD83C\uDFEB"}</div>
       <h2 style={{ margin: "12px 0 8px", color: "#1e293b" }}>Result not available online</h2>
       <p style={{ color: "#64748b", fontSize: 14, lineHeight: 1.5 }}>
@@ -44,6 +55,15 @@ export default function FeesBlocked({ summary, phone }) {
 
       {shown && (
         <div style={{ marginTop: 10, padding: "10px 16px", background: "#fef2f2", border: "1.5px solid #fca5a5", borderRadius: 10, textAlign: "left" }}>
+=======
+      <div style={{ fontSize: 48 }}>{"\uD83D\uDD12"}</div>
+      <h2 style={{ margin: "12px 0 8px", color: "#1e293b" }}>Result Unavailable</h2>
+      <p style={{ color: "#64748b", fontSize: 14, lineHeight: 1.5 }}>
+        This result cannot be shown because school fees are outstanding.
+      </p>
+      {rows.length > 0 && (
+        <div style={{ margin: "14px 0", padding: "10px 16px", background: "#fef2f2", border: "1.5px solid #fca5a5", borderRadius: 10, textAlign: "left" }}>
+>>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb
           {rows.map(([label, amount]) => (
             <div key={label} style={row}><span>{label}</span><strong>{formatNaira(amount)}</strong></div>
           ))}
@@ -52,6 +72,7 @@ export default function FeesBlocked({ summary, phone }) {
               <span>Total to pay</span><strong>{formatNaira(total)}</strong>
             </div>
           ) : null}
+<<<<<<< HEAD
           {!owed && (
             <p style={{ color: "#991b1b", fontSize: 13, margin: "6px 0" }}>
               The outstanding amount was not stated. Please ask at the school office.
@@ -62,6 +83,18 @@ export default function FeesBlocked({ summary, phone }) {
           </p>
         </div>
       )}
+=======
+        </div>
+      )}
+      {!owed && (
+        <p style={{ color: "#991b1b", fontSize: 13, margin: "10px 0" }}>
+          The outstanding amount was not stated. Please contact the school.
+        </p>
+      )}
+      <p style={{ color: "#64748b", fontSize: 13, lineHeight: 1.5 }}>
+        Please clear the balance or contact the school, and the result will be released.
+      </p>
+>>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb
     </div>
   );
 }

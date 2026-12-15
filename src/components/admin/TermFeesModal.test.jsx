@@ -21,14 +21,22 @@ async function type(i, value) {
   await act(async () => { setter.call(inputs()[i], value); inputs()[i].dispatchEvent(new Event("input", { bubbles: true })); });
 }
 const save = () => act(async () => {
+<<<<<<< HEAD
   [...container.querySelectorAll("button")].find((b) => b.textContent === "Save settings").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+=======
+  [...container.querySelectorAll("button")].find((b) => b.textContent === "Save fees").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+>>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb
 });
 afterEach(() => { document.body.innerHTML = ""; });
 
 test("lists current classes plus the class promoted students move into", async () => {
   await mount({ db: db(), onSave: jest.fn() });
   const labels = [...container.querySelectorAll("label")].map((l) => l.textContent);
+<<<<<<< HEAD
   expect(labels).toEqual(["JSS 3 (\u20A6)", "SSS 1 (\u20A6)", "SSS 3 (\u20A6)", "School phone number for parents"]);
+=======
+  expect(labels).toEqual(["JSS 3 (\u20A6)", "SSS 1 (\u20A6)", "SSS 3 (\u20A6)"]);
+>>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb
 });
 
 test("saves entered amounts as numbers and keeps fees for classes not listed", async () => {
@@ -37,7 +45,11 @@ test("saves entered amounts as numbers and keeps fees for classes not listed", a
   await type(0, "55,000");
   await type(1, "60000");
   await save();
+<<<<<<< HEAD
   expect(onSave).toHaveBeenCalledWith({ fees: { "Old Class": 1000, "JSS 3": 55000, "SSS 1": 60000 }, phone: "" });
+=======
+  expect(onSave).toHaveBeenCalledWith({ "Old Class": 1000, "JSS 3": 55000, "SSS 1": 60000 });
+>>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb
 });
 
 test("clearing a box removes that class's fee", async () => {
@@ -46,7 +58,11 @@ test("clearing a box removes that class's fee", async () => {
   expect(inputs()[0].value).toBe("55000");
   await type(0, "");
   await save();
+<<<<<<< HEAD
   expect(onSave).toHaveBeenCalledWith({ fees: { "SSS 1": 60000 }, phone: "" });
+=======
+  expect(onSave).toHaveBeenCalledWith({ "SSS 1": 60000 });
+>>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb
 });
 
 test("a bad amount is rejected and nothing is saved", async () => {
@@ -57,6 +73,7 @@ test("a bad amount is rejected and nothing is saved", async () => {
   expect(onSave).not.toHaveBeenCalled();
   expect(container.textContent).toContain("Enter a number");
 });
+<<<<<<< HEAD
 
 describe("school phone number", () => {
   test("is pre-filled, cleaned up and saved with the fees", async () => {
@@ -85,3 +102,5 @@ describe("school phone number", () => {
     expect(onSave).toHaveBeenCalledWith({ fees: {}, phone: "" });
   });
 });
+=======
+>>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb

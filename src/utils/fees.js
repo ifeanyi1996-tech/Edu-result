@@ -70,6 +70,7 @@ export function feesPrintHtml(f) {
   if (f.owed && f.nextFee) parts.push("<strong>Total payable: " + htmlNaira(f.total) + "</strong>");
   return box(parts.join(" &nbsp;|&nbsp; "));
 }
+<<<<<<< HEAD
 
 // Phone number for the "Call the school" link.
 // "0801 234 5678" -> "08012345678"   "" -> ""   invalid -> null
@@ -78,3 +79,5 @@ export function parsePhone(text) {
   if (t === "") return "";
   return /^\+?\d{7,15}$/.test(t) ? t : null;
 }
+=======
+>>>>>>> 80e773ddb0a7031c98082ab52777f9b18f0c54bb

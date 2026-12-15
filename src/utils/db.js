@@ -57,9 +57,6 @@ export function defaultDB() {
     schoolDays:  0,   // number of days school was open this term
     attendance:  {},  // attendance[studentId] = number of days present
     nextTermDate: "",  // displayed at bottom of result slips
-    feesOwing:   {},  // feesOwing[studentId] = { amount } while a student owes fees
-    nextTermFees: {}, // nextTermFees[class] = fee a student in that class pays next term
-    schoolPhone: "",  // shown to parents as a tap-to-call link when a result is withheld
   };
 }
 
@@ -91,9 +88,6 @@ function normalise(parsed) {
   if (parsed.schoolDays === undefined) parsed.schoolDays = 0;
   if (!parsed.attendance)      parsed.attendance      = {};
   if (parsed.nextTermDate === undefined) parsed.nextTermDate = "";
-  if (!parsed.feesOwing)       parsed.feesOwing       = {};
-  if (!parsed.nextTermFees)    parsed.nextTermFees    = {};
-  if (parsed.schoolPhone === undefined) parsed.schoolPhone = "";
   if (!parsed.scores)         parsed.scores         = {};
   if (!parsed.students)       parsed.students       = [];
   if (!parsed.teachers)       parsed.teachers       = [];
