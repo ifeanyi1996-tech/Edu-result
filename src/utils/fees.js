@@ -70,3 +70,14 @@ export function feesPrintHtml(f) {
   if (f.owed && f.nextFee) parts.push("<strong>Total payable: " + htmlNaira(f.total) + "</strong>");
   return box(parts.join(" &nbsp;|&nbsp; "));
 }
+export function parsePhone(phone) {
+  const value = String(phone || "").trim();
+
+  if (!value) return "";
+
+  const digits = value.replace(/\D/g, "");
+
+  if (!digits) return "";
+
+  return value.startsWith("+") ? "+" + digits : digits;
+}
