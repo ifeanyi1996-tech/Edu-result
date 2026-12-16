@@ -96,7 +96,7 @@ export default function StudentResultPage({ schoolId, studentId }) {
   if (isOwing(db, studentId)) {
     return (
       <div style={styles.center}>
-        <FeesBlocked summary={feeSummary(db, student)} />
+        <FeesBlocked summary={feeSummary(db, student)} phone={db.schoolPhone} />
       </div>
     );
   }

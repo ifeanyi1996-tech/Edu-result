@@ -70,14 +70,11 @@ export function feesPrintHtml(f) {
   if (f.owed && f.nextFee) parts.push("<strong>Total payable: " + htmlNaira(f.total) + "</strong>");
   return box(parts.join(" &nbsp;|&nbsp; "));
 }
-export function parsePhone(phone) {
-  const value = String(phone || "").trim();
 
-  if (!value) return "";
-
-  const digits = value.replace(/\D/g, "");
-
-  if (!digits) return "";
-
-  return value.startsWith("+") ? "+" + digits : digits;
+// Phone number for the "Call the school" link.
+// "0801 234 5678" -> "08012345678"   "" -> ""   invalid -> null
+export function parsePhone(text) {
+  const t = String(text == null ? "" : text).replace(/[\s()-]/g, "");
+  if (t === "") return "";
+  return /^\+?\d{7,15}$/.test(t) ? t : null;
 }

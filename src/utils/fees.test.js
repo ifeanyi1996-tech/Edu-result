@@ -107,3 +107,11 @@ describe("feesPrintHtml (printed slip)", () => {
     expect(html).toContain("Total payable: &#8358;60,000");
   });
 });
+
+describe("parsePhone", () => {
+  test.each([["0801 234 5678", "08012345678"], ["+234 (801) 234-5678", "+2348012345678"], ["0803-111-2222", "08031112222"]])(
+    "%s -> %s", (input, expected) => expect(parsePhone(input)).toBe(expected));
+  test.each([[""], ["  "], [null], [undefined]])("blank (%p) means no number", (input) => expect(parsePhone(input)).toBe(""));
+  test.each([["call me"], ["123"], ["080123abc45"], ["javascript:alert(1)"], ["0801234567890123456"]])(
+    "%s is rejected", (input) => expect(parsePhone(input)).toBeNull());
+});

@@ -733,7 +733,7 @@ This only updates the term label. Use "End of Term" to archive and reset scores.
           {switching && <span style={{ fontSize:12, color:"rgba(255,255,255,0.5)" }}>Loading…</span>}
 
           <Button variant="outline" onClick={() => { setNextTermDraft(db.nextTermDate||""); setNextTermModal(true); }}>📅 Next Term</Button>
-          <Button variant="outline" onClick={() => setTermFeesModal(true)}>Term Fees</Button>
+          <Button variant="outline" onClick={() => setTermFeesModal(true)}>Fee Settings</Button>
           <Button variant="outline" onClick={openRoles}>👥 Assign Roles</Button>
           <Button variant="outline" onClick={() => { setGradeDraft(JSON.parse(JSON.stringify(db.gradeConfig || []))); setGradeModal(true); }}>⚙️ Grade Config</Button>
           {isThirdTerm && (
@@ -1230,9 +1230,9 @@ This only updates the term label. Use "End of Term" to archive and reset scores.
         <TermFeesModal
           db={db}
           onClose={() => setTermFeesModal(false)}
-          onSave={(fees) => {
-            updateDB((d) => { d.nextTermFees = fees; return d; });
-            toast("Next term fees saved.");
+          onSave={({ fees, phone }) => {
+            updateDB((d) => { d.nextTermFees = fees; d.schoolPhone = phone; return d; });
+            toast("Fee settings saved.");
             setTermFeesModal(false);
           }}
         />

@@ -16,7 +16,7 @@ import StudentResultPage from "./StudentResultPage";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const NAIRA = "\u20A6";
 
-const makeDb = ({ feesOwing = {}, term = 1, promotion = {}, fees = { "JSS 1": 45000, "JSS 2": 50000, "SSS 3": 70000 } } = {}) => ({
+const makeDb = ({ feesOwing = {}, term = 1, promotion = {}, phone = "", fees = { "JSS 1": 45000, "JSS 2": 50000, "SSS 3": 70000 } } = {}) => ({
   locked: true,
   students: [
     { id: "s1", name: "Ada Owing", class: "JSS 1" },
@@ -28,7 +28,7 @@ const makeDb = ({ feesOwing = {}, term = 1, promotion = {}, fees = { "JSS 1": 45
   subjects: [], scores: {}, affective: {}, staffComments: {}, teacherComments: {},
   roles: {}, attendance: {}, teacherSignatures: {}, gradeConfig: [],
   currentTerm: { term, year: "2026/2027" },
-  promotion, feesOwing, nextTermFees: fees,
+  promotion, feesOwing, nextTermFees: fees, schoolPhone: phone,
 });
 
 let container;
@@ -56,6 +56,15 @@ async function openResult(db, studentId) {
   await mount(<StudentResultPage schoolId="school1" studentId={studentId} />);
 }
 const text = () => container.textContent;
+const click = (el) => act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+
+// The default screen must reveal nothing about money, even to someone glancing at the phone.
+const MONEY_WORDS = /fee|owing|outstanding|balance|payment|total|\u20A6/i;
+function expectNeutral() {
+  expect(text()).toContain("Result not available online");
+  expect(text()).toContain("Please visit the school office");
+  expect(text()).not.toMatch(MONEY_WORDS);
+}
 const button = (label) => [...container.querySelectorAll("button")].find((b) => b.textContent.includes(label));
 
 const realLocation = window.location;
@@ -70,25 +79,35 @@ afterEach(() => {
 });
 
 describe("parent lookup page - fees outstanding", () => {
-  test("owing student is NOT released; sees balance + next-term fee = total", async () => {
+  test("owing student is NOT released and the screen says nothing about money or the child", async () => {
     await lookup(makeDb({ feesOwing: { s1: { amount: 15000 } } }), "FP/001");
     expect(window.location.replace).not.toHaveBeenCalled();
-    expect(text()).toContain("Result Unavailable");
+    expectNeutral();
+    expect(text()).not.toContain("Ada Owing");
+  });
+
+  test("Show details reveals balance + next-term fee = total; Hide details hides it again", async () => {
+    await lookup(makeDb({ feesOwing: { s1: { amount: 15000 } } }), "FP/001");
+    await click(button("Show details"));
     expect(text()).toContain("Outstanding balance" + NAIRA + "15,000");
     expect(text()).toContain("Next term school fees" + NAIRA + "45,000");
     expect(text()).toContain("Total to pay" + NAIRA + "60,000");
+    await click(button("Hide details"));
+    expectNeutral();
   });
 
-  test("owing with no amount stated: no total, still shows the next-term fee", async () => {
+  test("owing with no amount stated: details say so and show no total", async () => {
     await lookup(makeDb({ feesOwing: { s1: {} } }), "FP/001");
-    expect(window.location.replace).not.toHaveBeenCalled();
+    expectNeutral();
+    await click(button("Show details"));
     expect(text()).toContain("not stated");
     expect(text()).toContain(NAIRA + "45,000");
     expect(text()).not.toContain("Total to pay");
   });
 
-  test("graduating SSS 3 student who owes sees only the balance, no next-term fee", async () => {
+  test("graduating SSS 3 student who owes: details show only the balance", async () => {
     await lookup(makeDb({ term: 3, feesOwing: { s3: { amount: 10000 } } }), "FP/003");
+    await click(button("Show details"));
     expect(text()).toContain(NAIRA + "10,000");
     expect(text()).not.toContain("Next term school fees");
     expect(text()).not.toContain(NAIRA + "70,000");
@@ -97,31 +116,50 @@ describe("parent lookup page - fees outstanding", () => {
 
   test("third term: promoted student who owes is quoted the NEXT class's fee", async () => {
     await lookup(makeDb({ term: 3, feesOwing: { s1: { amount: 5000 } } }), "FP/001");
+    await click(button("Show details"));
     expect(text()).toContain("Next term school fees" + NAIRA + "50,000");
     expect(text()).toContain("Total to pay" + NAIRA + "55,000");
+  });
+
+  test("school phone number appears as a tap-to-call link, still without any money words", async () => {
+    await lookup(makeDb({ feesOwing: { s1: { amount: 15000 } }, phone: "0801 234 5678" }), "FP/001");
+    const link = container.querySelector('a[href^="tel:"]');
+    expect(link.getAttribute("href")).toBe("tel:08012345678");
+    expect(link.textContent).toContain("Call the school");
+    expectNeutral();
+  });
+
+  test("no phone set, or an invalid one: no call link", async () => {
+    await lookup(makeDb({ feesOwing: { s1: { amount: 15000 } } }), "FP/001");
+    expect(container.querySelector('a[href^="tel:"]')).toBeNull();
+    document.body.innerHTML = "";
+    await lookup(makeDb({ feesOwing: { s1: { amount: 15000 } }, phone: "javascript:alert(1)" }), "FP/001");
+    expect(container.querySelector("a")).toBeNull();
   });
 
   test("a student who has paid goes straight to their result", async () => {
     await lookup(makeDb({ feesOwing: { s1: { amount: 15000 } } }), "FP/002");
     expect(window.location.replace.mock.calls[0][0]).toContain("result=s2");
-    expect(text()).not.toContain("Result Unavailable");
+    expect(text()).not.toContain("Result not available");
   });
 
   test("Back returns to the form", async () => {
     await lookup(makeDb({ feesOwing: { s1: { amount: 15000 } } }), "FP/001");
-    await act(async () => { button("Back").dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+    await click(button("Back"));
     expect(container.querySelector("input")).not.toBeNull();
-    expect(text()).not.toContain("Result Unavailable");
+    expect(text()).not.toContain("Result not available");
   });
 });
 
 describe("direct result link", () => {
-  test("an owing student's link shows the notice with the total, not the result", async () => {
-    await openResult(makeDb({ feesOwing: { s1: { amount: 15000 } } }), "s1");
-    expect(text()).toContain("Result Unavailable");
-    expect(text()).toContain("Total to pay" + NAIRA + "60,000");
+  test("an owing student's link shows the neutral screen, not the result, and no Save button", async () => {
+    await openResult(makeDb({ feesOwing: { s1: { amount: 15000 } }, phone: "08012345678" }), "s1");
+    expectNeutral();
     expect(text()).not.toContain("Ada Owing");
     expect(button("Save as PDF")).toBeUndefined();
+    expect(container.querySelector('a[href="tel:08012345678"]')).not.toBeNull();
+    await click(button("Show details"));
+    expect(text()).toContain("Total to pay" + NAIRA + "60,000");
   });
 
   test("a paid student sees the result and the next-term fee", async () => {
